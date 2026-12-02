@@ -17,7 +17,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   server: Server;
 
   handleConnection(_client: Socket) {
-    // Conexión establecida para actualizaciones de inventario, tasa BCV y WhatsApp
+    // Conexión establecida
   }
 
   handleDisconnect(_client: Socket) {
@@ -30,5 +30,13 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   emitExchangeRateUpdated(payload: { rate: string; source: string; effectiveDate: Date }) {
     this.server?.emit('exchange-rate:updated', payload);
+  }
+
+  emitWhatsappMessage(payload: { conversationId: string; message: unknown }) {
+    this.server?.emit('whatsapp:message', payload);
+  }
+
+  emitWhatsappPaused(payload: { conversationId: string; reason: string }) {
+    this.server?.emit('whatsapp:auto-paused', payload);
   }
 }

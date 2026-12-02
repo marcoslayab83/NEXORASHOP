@@ -31,8 +31,8 @@ const navItems = [
   { href: '/quotes', label: 'Cotizaciones', icon: FileText, active: true },
   { href: '/cash-register', label: 'Cierre de Caja', icon: Calculator, active: true },
   { href: '/reports', label: 'Libro SENIAT & P&L', icon: BarChart3, active: true },
-  { href: '/whatsapp', label: 'WhatsApp', icon: MessageSquare, active: false },
-  { href: '/faq', label: 'FAQ Semiautomático', icon: Bot, active: false },
+  { href: '/whatsapp', label: 'WhatsApp', icon: MessageSquare, active: true },
+  { href: '/faq', label: 'FAQ Semiautomático', icon: Bot, active: true },
 ];
 
 export function Sidebar() {
