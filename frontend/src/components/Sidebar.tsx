@@ -1,0 +1,192 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  Package,
+  ShoppingCart,
+  FileText,
+  Calculator,
+  BarChart3,
+  MessageSquare,
+  Bot,
+  RefreshCw,
+  LogOut,
+  Check,
+  X,
+} from 'lucide-react';
+import { io } from 'socket.io-client';
+import { apiFetch, clearToken, SOCKET_URL } from '@/lib/api';
+
+interface ExchangeRate {
+  rate: string;
+  source: string;
+  effectiveDate: string;
+}
+
+const navItems = [
+  { href: '/inventory', label: 'Inventario & Excel', icon: Package, active: true },
+  { href: '/pos', label: 'Punto de Venta', icon: ShoppingCart, active: true },
+  { href: '/quotes', label: 'Cotizaciones', icon: FileText, active: true },
+  { href: '/cash-register', label: 'Cierre de Caja', icon: Calculator, active: true },
+  { href: '/reports', label: 'Libro SENIAT & P&L', icon: BarChart3, active: true },
+  { href: '/whatsapp', label: 'WhatsApp', icon: MessageSquare, active: false },
+  { href: '/faq', label: 'FAQ Semiautomático', icon: Bot, active: false },
+];
+
+export function Sidebar() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [rateData, setRateData] = useState<ExchangeRate | null>(null);
+  const [editingRate, setEditingRate] = useState(false);
+  const [rateInput, setRateInput] = useState('');
+  const [savingRate, setSavingRate] = useState(false);
+
+  const loadRate = async () => {
+    try {
+      const data = await apiFetch<ExchangeRate>('/exchange-rate/active');
+      setRateData(data);
+      setRateInput(Number(data.rate).toFixed(2));
+    } catch {
+      // Silencio si no autenticado aún
+    }
+  };
+
+  useEffect(() => {
+    loadRate();
+    const socket = io(SOCKET_URL);
+    socket.on('exchange-rate:updated', (payload: ExchangeRate) => {
+      setRateData(payload);
+      setRateInput(Number(payload.rate).toFixed(2));
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
+  const handleSaveRate = async () => {
+    const numeric = Number(rateInput);
+    if (!numeric || numeric <= 0) return;
+    setSavingRate(true);
+    try {
+      const updated = await apiFetch<ExchangeRate>('/exchange-rate', {
+        method: 'POST',
+        body: JSON.stringify({ rate: numeric, source: 'BCV' }),
+      });
+      setRateData(updated);
+      setEditingRate(false);
+    } finally {
+      setSavingRate(false);
+    }
+  };
+
+  const handleLogout = () => {
+    clearToken();
+    router.push('/login');
+  };
+
+  return (
+    <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col min-h-screen shrink-0">
+      <div className="p-5 border-b border-slate-800">
+        <div className="text-lg font-bold tracking-tight text-amber-400">NEXORASHOP</div>
+        <div className="text-xs text-slate-400 mt-0.5">Ferreelectric El Bosque</div>
+      </div>
+
+      {/* Widget Tasa BCV */}
+      <div className="mx-3 mt-4 p-3 rounded-lg bg-slate-800 border border-slate-700">
+        <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+          <span>Tasa BCV del Día</span>
+          <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+        </div>
+        {editingRate ? (
+          <div className="flex items-center gap-1.5 mt-1">
+            <input
+              type="number"
+              step="0.01"
+              value={rateInput}
+              onChange={(e) => setRateInput(e.target.value)}
+              className="w-full px-2 py-1 text-sm bg-slate-900 border border-slate-600 rounded text-white focus:outline-none focus:border-amber-400"
+            />
+            <button
+              onClick={handleSaveRate}
+              disabled={savingRate}
+              className="p-1.5 bg-emerald-600 hover:bg-emerald-500 rounded text-white"
+              title="Guardar tasa"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setEditingRate(false)}
+              className="p-1.5 bg-slate-700 hover:bg-slate-600 rounded text-slate-300"
+              title="Cancelar"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-baseline justify-between">
+            <span className="text-xl font-bold text-white">
+              {rateData ? `Bs. ${Number(rateData.rate).toFixed(2)}` : 'Cargando...'}
+            </span>
+            <button
+              onClick={() => setEditingRate(true)}
+              className="text-xs text-amber-400 hover:text-amber-300 underline"
+            >
+              Editar
+            </button>
+          </div>
+        )}
+      </div>
+
+      <nav className="flex-1 px-3 py-4 space-y-1">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isCurrent = pathname.startsWith(item.href);
+          if (!item.active) {
+            return (
+              <div
+                key={item.href}
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg text-sm text-slate-500 cursor-not-allowed"
+                title="Próximo módulo en Paso 3"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </span>
+                <span className="text-[10px] uppercase bg-slate-800 px-1.5 py-0.5 rounded">
+                  Pronto
+                </span>
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
+                isCurrent
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="p-3 border-t border-slate-800">
+        <button
+          onClick={handleLogout}
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-400 hover:bg-slate-800 hover:text-white transition"
+        >
+          <LogOut className="w-4 h-4" />
+          Cerrar Sesión
+        </button>
+      </div>
+    </aside>
+  );
+}

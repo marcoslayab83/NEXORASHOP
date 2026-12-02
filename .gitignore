@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Build outputs
+dist/
+.next/
+out/
+
+# Local media & generated PDFs
+storage/whatsapp-media/*
+!storage/whatsapp-media/.gitkeep
+storage/faq-attachments/*
+!storage/faq-attachments/.gitkeep
+storage/documents-pdf/*
+!storage/documents-pdf/.gitkeep
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

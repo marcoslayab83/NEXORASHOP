@@ -1,0 +1,613 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS DEL SISTEMA
+// ==========================================
+
+enum UserRole {
+  ADMIN
+  CASHIER
+  SELLER
+  ACCOUNTANT
+}
+
+enum UnitOfMeasure {
+  UNIDAD
+  METRO
+  KG
+  CAJA
+}
+
+enum TaxStatus {
+  EXENTO
+  GRAVADO_16
+}
+
+enum ImportBatchStatus {
+  PENDING_PREVIEW
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+}
+
+enum ImportRowAction {
+  CREATE
+  UPDATE
+  ERROR
+  SKIPPED
+}
+
+enum KardexMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
+enum KardexReason {
+  INITIAL_IMPORT
+  BULK_UPDATE
+  SALE_FAC
+  SALE_NE
+  CREDIT_NOTE
+  PURCHASE
+  MANUAL_ADJUSTMENT
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  CONVERTED
+  EXPIRED
+  CANCELLED
+}
+
+enum DocumentType {
+  FAC
+  NE
+  NC
+  ND
+}
+
+enum DocumentStatus {
+  ISSUED
+  VOIDED
+}
+
+enum PaymentStatus {
+  PAID
+  PARTIAL
+  CREDIT
+}
+
+enum PaymentMethod {
+  CASH_BS
+  CASH_USD
+  POS_CARD
+  PAGO_MOVIL
+  TRANSFER_BS
+  ZELLE_USD
+  CREDIT
+}
+
+enum Currency {
+  BS
+  USD
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum WhatsappAutomationMode {
+  COPILOT
+  AUTO_SAFE
+  MANUAL
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageSenderType {
+  CUSTOMER
+  AGENT
+  BOT
+}
+
+enum WhatsappMessageType {
+  TEXT
+  IMAGE
+  DOCUMENT
+  AUDIO
+}
+
+enum WhatsappMessageStatus {
+  RECEIVED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+// ==========================================
+// SEGURIDAD Y CONFIGURACIÓN GLOBAL
+// ==========================================
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         UserRole @default(SELLER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  exchangeRates     ExchangeRate[]
+  importBatches     ImportBatch[]
+  kardexMovements   KardexMovement[]
+  quotes            Quote[]
+  documents         CommercialDocument[]
+  cashSessions      CashRegisterSession[]
+  expenses          OperatingExpense[]
+  assignedChats     WhatsappConversation[]
+  faqInteractions   FaqInteractionLog[]
+}
+
+model SequenceCounter {
+  key        String   @id
+  prefix     String   @default("")
+  currentVal Int      @default(0)
+  padding    Int      @default(6)
+  updatedAt  DateTime @updatedAt
+}
+
+model ExchangeRate {
+  id            String   @id @default(uuid())
+  rate          Decimal  @db.Decimal(18, 2)
+  source        String   @default("BCV")
+  effectiveDate DateTime @default(now())
+  isActive      Boolean  @default(true)
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@index([isActive, effectiveDate(sort: Desc)])
+}
+
+// ==========================================
+// A. INVENTARIO, CARGA MASIVA EXCEL Y KARDEX
+// ==========================================
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  products    Product[]
+}
+
+model Product {
+  id              String        @id @default(uuid())
+  sku             String        @unique
+  barcode         String?       @unique
+  description     String
+  categoryId      String?
+  unitOfMeasure   UnitOfMeasure @default(UNIDAD)
+  unitCostUsd     Decimal       @db.Decimal(18, 2)
+  profitMarginPct Decimal       @db.Decimal(18, 2)
+  priceUsd        Decimal       @db.Decimal(18, 2)
+  currentStock    Decimal       @db.Decimal(18, 3) @default(0)
+  minStock        Decimal       @db.Decimal(18, 3) @default(0)
+  taxStatus       TaxStatus     @default(GRAVADO_16)
+  isActive        Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  category        Category?         @relation(fields: [categoryId], references: [id])
+  kardexMovements KardexMovement[]
+  quoteItems      QuoteItem[]
+  documentItems   DocumentItem[]
+  importRows      ImportBatchItem[]
+
+  @@index([description])
+  @@index([barcode])
+  @@index([categoryId])
+}
+
+model ImportBatch {
+  id           String            @id @default(uuid())
+  fileName     String
+  totalRows    Int               @default(0)
+  createdCount Int               @default(0)
+  updatedCount Int               @default(0)
+  errorCount   Int               @default(0)
+  status       ImportBatchStatus @default(PENDING_PREVIEW)
+  uploadedById String
+  createdAt    DateTime          @default(now())
+  completedAt  DateTime?
+
+  uploadedBy User              @relation(fields: [uploadedById], references: [id])
+  rows       ImportBatchItem[]
+  kardex     KardexMovement[]
+}
+
+model ImportBatchItem {
+  id           String          @id @default(uuid())
+  batchId      String
+  rowNumber    Int
+  sku          String?
+  productId    String?
+  action       ImportRowAction
+  errorMessage String?
+  rawPayload   Json?
+  createdAt    DateTime        @default(now())
+
+  batch   ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  product Product?    @relation(fields: [productId], references: [id])
+
+  @@index([batchId, action])
+}
+
+model KardexMovement {
+  id            String             @id @default(uuid())
+  productId     String
+  movementType  KardexMovementType
+  reason        KardexReason
+  quantity      Decimal            @db.Decimal(18, 3)
+  previousStock Decimal            @db.Decimal(18, 3)
+  newStock      Decimal            @db.Decimal(18, 3)
+  unitCostUsd   Decimal            @db.Decimal(18, 2)
+  notes         String?
+  documentId    String?
+  importBatchId String?
+  userId        String
+  createdAt     DateTime           @default(now())
+
+  product     Product             @relation(fields: [productId], references: [id])
+  document    CommercialDocument? @relation(fields: [documentId], references: [id])
+  importBatch ImportBatch?        @relation(fields: [importBatchId], references: [id])
+  user        User                @relation(fields: [userId], references: [id])
+
+  @@index([productId, createdAt(sort: Desc)])
+  @@index([documentId])
+  @@index([importBatchId])
+}
+
+// ==========================================
+// B. CLIENTES, COTIZACIONES, POS Y CAJA
+// ==========================================
+
+model Customer {
+  id                String   @id @default(uuid())
+  name              String
+  rif               String   @unique
+  phone             String?
+  address           String?
+  isSpecialTaxpayer Boolean  @default(false)
+  email             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  quotes        Quote[]
+  documents     CommercialDocument[]
+  conversations WhatsappConversation[]
+
+  @@index([name])
+  @@index([phone])
+}
+
+model Quote {
+  id                     String      @id @default(uuid())
+  quoteNumber            String      @unique
+  customerId             String
+  userId                 String
+  status                 QuoteStatus @default(DRAFT)
+  validUntil             DateTime
+  exchangeRate           Decimal     @db.Decimal(18, 2)
+  exemptSubtotalUsd      Decimal     @db.Decimal(18, 2) @default(0)
+  taxableBaseUsd         Decimal     @db.Decimal(18, 2) @default(0)
+  taxAmountUsd           Decimal     @db.Decimal(18, 2) @default(0)
+  totalUsd               Decimal     @db.Decimal(18, 2)
+  totalBs                Decimal     @db.Decimal(18, 2)
+  notes                  String?
+  whatsappConversationId String?
+  convertedDocumentId    String?     @unique
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  customer          Customer              @relation(fields: [customerId], references: [id])
+  user              User                  @relation(fields: [userId], references: [id])
+  conversation      WhatsappConversation? @relation(fields: [whatsappConversationId], references: [id])
+  convertedDocument CommercialDocument?   @relation("QuoteToDocument", fields: [convertedDocumentId], references: [id])
+  items             QuoteItem[]
+
+  @@index([customerId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+}
+
+model QuoteItem {
+  id           String    @id @default(uuid())
+  quoteId      String
+  productId    String
+  description  String
+  quantity     Decimal   @db.Decimal(18, 3)
+  unitPriceUsd Decimal   @db.Decimal(18, 2)
+  taxStatus    TaxStatus
+  lineTotalUsd Decimal   @db.Decimal(18, 2)
+
+  quote   Quote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([quoteId])
+}
+
+model CommercialDocument {
+  id                     String         @id @default(uuid())
+  documentType           DocumentType
+  documentNumber         String
+  controlNumber          String?
+  retentionNumber        String?
+  affectedDocumentId     String?
+  transactionType        String         @default("01")
+  customerId             String
+  userId                 String
+  cashRegisterSessionId  String?
+  status                 DocumentStatus @default(ISSUED)
+  paymentStatus          PaymentStatus  @default(PAID)
+  exchangeRate           Decimal        @db.Decimal(18, 2)
+
+  exemptSubtotalUsd      Decimal        @db.Decimal(18, 2) @default(0)
+  exemptSubtotalBs       Decimal        @db.Decimal(18, 2) @default(0)
+  taxableBaseUsd         Decimal        @db.Decimal(18, 2) @default(0)
+  taxableBaseBs          Decimal        @db.Decimal(18, 2) @default(0)
+  taxRatePct             Decimal        @db.Decimal(18, 2) @default(16.00)
+  taxAmountUsd           Decimal        @db.Decimal(18, 2) @default(0)
+  taxAmountBs            Decimal        @db.Decimal(18, 2) @default(0)
+  retainedTaxBs          Decimal        @db.Decimal(18, 2) @default(0)
+  reimbursableExpensesBs Decimal        @db.Decimal(18, 2) @default(0)
+  igtfBaseUsd            Decimal        @db.Decimal(18, 2) @default(0)
+  igtfAmountUsd          Decimal        @db.Decimal(18, 2) @default(0)
+  igtfAmountBs           Decimal        @db.Decimal(18, 2) @default(0)
+  totalUsd               Decimal        @db.Decimal(18, 2)
+  totalBs                Decimal        @db.Decimal(18, 2)
+
+  notes                  String?
+  issuedAt               DateTime       @default(now())
+  createdAt              DateTime       @default(now())
+
+  customer            Customer              @relation(fields: [customerId], references: [id])
+  user                User                  @relation(fields: [userId], references: [id])
+  cashRegisterSession CashRegisterSession?  @relation(fields: [cashRegisterSessionId], references: [id])
+  affectedDocument    CommercialDocument?   @relation("AffectedDocument", fields: [affectedDocumentId], references: [id])
+  creditNotes         CommercialDocument[]  @relation("AffectedDocument")
+  sourceQuote         Quote?                @relation("QuoteToDocument")
+  items               DocumentItem[]
+  payments            DocumentPayment[]
+  kardexMovements     KardexMovement[]
+  whatsappMessages    WhatsappMessage[]
+
+  @@unique([documentType, documentNumber])
+  @@index([issuedAt])
+  @@index([documentType, issuedAt])
+  @@index([customerId])
+}
+
+model DocumentItem {
+  id                  String    @id @default(uuid())
+  documentId          String
+  productId           String
+  skuSnapshot         String
+  descriptionSnapshot String
+  quantity            Decimal   @db.Decimal(18, 3)
+  unitCostUsdSnapshot Decimal   @db.Decimal(18, 2)
+  unitPriceUsd        Decimal   @db.Decimal(18, 2)
+  unitPriceBs         Decimal   @db.Decimal(18, 2)
+  taxStatus           TaxStatus
+  lineTotalUsd        Decimal   @db.Decimal(18, 2)
+  lineTotalBs         Decimal   @db.Decimal(18, 2)
+
+  document CommercialDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  product  Product            @relation(fields: [productId], references: [id])
+
+  @@index([documentId])
+  @@index([productId])
+}
+
+model DocumentPayment {
+  id                    String        @id @default(uuid())
+  documentId            String
+  cashRegisterSessionId String?
+  paymentMethod         PaymentMethod
+  currency              Currency
+  amount                Decimal       @db.Decimal(18, 2)
+  amountUsd             Decimal       @db.Decimal(18, 2)
+  amountBs              Decimal       @db.Decimal(18, 2)
+  isForeignCurrency     Boolean       @default(false)
+  referenceNumber       String?
+  createdAt             DateTime      @default(now())
+
+  document            CommercialDocument   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  cashRegisterSession CashRegisterSession? @relation(fields: [cashRegisterSessionId], references: [id])
+
+  @@index([documentId])
+  @@index([cashRegisterSessionId])
+}
+
+model CashRegister {
+  id       String                @id @default(uuid())
+  code     String                @unique
+  name     String
+  isActive Boolean               @default(true)
+  sessions CashRegisterSession[]
+}
+
+model CashRegisterSession {
+  id                  String            @id @default(uuid())
+  cashRegisterId      String
+  userId              String
+  status              CashSessionStatus @default(OPEN)
+  openedAt            DateTime          @default(now())
+  closedAt            DateTime?
+  openingCashBs       Decimal           @db.Decimal(18, 2) @default(0)
+  openingCashUsd      Decimal           @db.Decimal(18, 2) @default(0)
+  expectedCashBs      Decimal           @db.Decimal(18, 2) @default(0)
+  expectedCashUsd     Decimal           @db.Decimal(18, 2) @default(0)
+  expectedPosBs       Decimal           @db.Decimal(18, 2) @default(0)
+  expectedPagoMovilBs Decimal           @db.Decimal(18, 2) @default(0)
+  expectedTransferBs  Decimal           @db.Decimal(18, 2) @default(0)
+  expectedZelleUsd    Decimal           @db.Decimal(18, 2) @default(0)
+  countedCashBs       Decimal?          @db.Decimal(18, 2)
+  countedCashUsd      Decimal?          @db.Decimal(18, 2)
+  countedPosBs        Decimal?          @db.Decimal(18, 2)
+  countedPagoMovilBs  Decimal?          @db.Decimal(18, 2)
+  countedTransferBs   Decimal?          @db.Decimal(18, 2)
+  countedZelleUsd     Decimal?          @db.Decimal(18, 2)
+  differenceBs        Decimal?          @db.Decimal(18, 2)
+  differenceUsd       Decimal?          @db.Decimal(18, 2)
+  notes               String?
+
+  cashRegister CashRegister         @relation(fields: [cashRegisterId], references: [id])
+  user         User                 @relation(fields: [userId], references: [id])
+  documents    CommercialDocument[]
+  payments     DocumentPayment[]
+
+  @@index([cashRegisterId, status])
+  @@index([openedAt(sort: Desc)])
+}
+
+// ==========================================
+// C. GASTOS OPERATIVOS (ESTADO DE RESULTADOS)
+// ==========================================
+
+model OperatingExpense {
+  id           String   @id @default(uuid())
+  description  String
+  category     String
+  amountUsd    Decimal  @db.Decimal(18, 2)
+  amountBs     Decimal  @db.Decimal(18, 2)
+  exchangeRate Decimal  @db.Decimal(18, 2)
+  expenseDate  DateTime @default(now())
+  userId       String
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([expenseDate])
+}
+
+// ==========================================
+// D. BANDEJA DE WHATSAPP Y E. FAQ SEMIAUTOMÁTICO
+// ==========================================
+
+model WhatsappConversation {
+  id             String                 @id @default(uuid())
+  remoteJid      String                 @unique
+  phoneNumber    String
+  contactName    String?
+  customerId     String?
+  automationMode WhatsappAutomationMode @default(COPILOT)
+  isAutoPaused   Boolean                @default(false)
+  pauseReason    String?
+  unreadCount    Int                    @default(0)
+  assignedUserId String?
+  lastMessageAt  DateTime               @default(now())
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  customer        Customer?           @relation(fields: [customerId], references: [id])
+  assignedUser    User?               @relation(fields: [assignedUserId], references: [id])
+  messages        WhatsappMessage[]
+  quotes          Quote[]
+  faqInteractions FaqInteractionLog[]
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@index([customerId])
+}
+
+model WhatsappMessage {
+  id                String                @id @default(uuid())
+  conversationId    String
+  externalMessageId String?               @unique
+  direction         MessageDirection
+  senderType        MessageSenderType
+  messageType       WhatsappMessageType   @default(TEXT)
+  body              String?
+  mediaLocalPath    String?
+  mediaMimeType     String?
+  quotedDocumentId  String?
+  suggestedFaqId    String?
+  status            WhatsappMessageStatus @default(RECEIVED)
+  createdAt         DateTime              @default(now())
+
+  conversation   WhatsappConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  quotedDocument CommercialDocument?  @relation(fields: [quotedDocumentId], references: [id])
+  suggestedFaq   FaqEntry?            @relation(fields: [suggestedFaqId], references: [id])
+
+  @@index([conversationId, createdAt])
+}
+
+model FaqCategory {
+  id          String     @id @default(uuid())
+  name        String     @unique
+  description String?
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  entries     FaqEntry[]
+}
+
+model FaqEntry {
+  id                   String   @id @default(uuid())
+  categoryId           String
+  title                String
+  triggerKeywords      String[]
+  sampleQuestions      String[]
+  responseTemplate     String
+  attachmentPath       String?
+  attachmentType       String?
+  confidenceThreshold  Decimal  @db.Decimal(18, 2) @default(0.80)
+  allowAutoReply       Boolean  @default(false)
+  isActive             Boolean  @default(true)
+  usageCount           Int      @default(0)
+  createdFromMessageId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  category        FaqCategory         @relation(fields: [categoryId], references: [id])
+  messages        WhatsappMessage[]
+  interactionLogs FaqInteractionLog[]
+
+  @@index([categoryId, isActive])
+}
+
+model FaqInteractionLog {
+  id             String                 @id @default(uuid())
+  conversationId String
+  faqEntryId     String
+  userId         String?
+  mode           WhatsappAutomationMode
+  wasAutoSent    Boolean                @default(false)
+  wasAccepted    Boolean?
+  wasEdited      Boolean                @default(false)
+  confidence     Decimal                @db.Decimal(18, 2)
+  createdAt      DateTime               @default(now())
+
+  conversation WhatsappConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  faqEntry     FaqEntry             @relation(fields: [faqEntryId], references: [id], onDelete: Cascade)
+  user         User?                @relation(fields: [userId], references: [id])
+
+  @@index([conversationId, createdAt(sort: Desc)])
+}
