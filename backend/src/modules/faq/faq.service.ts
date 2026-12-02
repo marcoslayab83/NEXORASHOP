@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
-import { CreateFaqCategoryDto, CreateFaqEntryDto, UpdateFaqEntryDto } from './faq.dto';
+import { CreateFaqCategoryDto, CreateFaqEntryDto, UpdateFaqEntryDto } from './dto/faq.dto';
 
 export interface FaqMatchResult {
   shouldPauseAuto: boolean;
@@ -205,7 +205,7 @@ export class FaqService {
         .split(/\s+/)
         .filter((w) => w.length >= 3);
 
-      let product = null;
+      let product: Awaited<ReturnType<typeof this.prisma.product.findFirst>> = null;
       for (const word of words) {
         product = await this.prisma.product.findFirst({
           where: {
