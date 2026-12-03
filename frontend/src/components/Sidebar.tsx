@@ -11,6 +11,7 @@ import {
   BarChart3,
   MessageSquare,
   Bot,
+  Users,
   RefreshCw,
   LogOut,
   Check,
@@ -48,6 +49,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 const navItems = [
   { href: '/inventory', label: 'Inventario & Excel', icon: Package, active: true },
+  { href: '/customers', label: 'Clientes & Excel', icon: Users, active: true },
   { href: '/pos', label: 'Punto de Venta', icon: ShoppingCart, active: true },
   { href: '/quotes', label: 'Cotizaciones', icon: FileText, active: true },
   { href: '/cash-register', label: 'Cierre de Caja', icon: Calculator, active: true },
