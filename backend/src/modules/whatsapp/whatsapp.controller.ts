@@ -28,6 +28,18 @@ export class WhatsappController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Get('connection/status')
+  getConnectionStatus() {
+    return this.service.getConnectionStatus();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('connection/connect')
+  connectInstance() {
+    return this.service.connectInstance();
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get('conversations')
   listConversations() {
     return this.service.listConversations();

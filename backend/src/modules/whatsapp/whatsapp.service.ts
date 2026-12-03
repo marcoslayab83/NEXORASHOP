@@ -509,4 +509,102 @@ export class WhatsappService {
       mimeType: msg.mediaMimeType || 'application/octet-stream',
     };
   }
+
+  private async fetchEvolutionJson<T>(
+    endpoint: string,
+    init: RequestInit = {},
+  ): Promise<{ ok: boolean; status: number; data: T | null }> {
+    const res = await fetch(`${this.evoUrl}${endpoint}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: this.evoKey,
+        ...(init.headers || {}),
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = (await res.json().catch(() => null)) as T | null;
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async getConnectionStatus() {
+    try {
+      const res = await this.fetchEvolutionJson<{
+        instance?: { instanceName?: string; state?: string };
+        state?: string;
+      }>(`/instance/connectionState/${this.evoInstance}`);
+
+      if (!res.ok) {
+        return {
+          reachable: true,
+          instanceName: this.evoInstance,
+          evoUrl: this.evoUrl,
+          state: res.status === 404 ? 'NOT_CREATED' : 'DISCONNECTED',
+        };
+      }
+
+      const state = (
+        res.data?.instance?.state ||
+        res.data?.state ||
+        'close'
+      ).toUpperCase();
+
+      return {
+        reachable: true,
+        instanceName: this.evoInstance,
+        evoUrl: this.evoUrl,
+        state: state === 'OPEN' ? 'CONNECTED' : state,
+      };
+    } catch {
+      return {
+        reachable: false,
+        instanceName: this.evoInstance,
+        evoUrl: this.evoUrl,
+        state: 'UNREACHABLE',
+      };
+    }
+  }
+
+  async connectInstance() {
+    const status = await this.getConnectionStatus();
+    if (!status.reachable) {
+      return {
+        ...status,
+        qrBase64: null,
+        pairingCode: null,
+        error: `Evolution API no está corriendo en ${this.evoUrl}. Inicia Docker Desktop y ejecuta: docker compose -f docker-compose.evolution.yml up -d`,
+      };
+    }
+
+    if (status.state === 'NOT_CREATED') {
+      await this.fetchEvolutionJson('/instance/create', {
+        method: 'POST',
+        body: JSON.stringify({
+          instanceName: this.evoInstance,
+          qrcode: true,
+          integration: 'WHATSAPP-BAILEYS',
+          webhook: {
+            url: 'http://host.docker.internal:3001/api/whatsapp/webhook',
+            byEvents: false,
+            base64: true,
+          },
+        }),
+      });
+    }
+
+    const connectRes = await this.fetchEvolutionJson<{
+      base64?: string;
+      code?: string;
+      pairingCode?: string;
+      instance?: { state?: string };
+    }>(`/instance/connect/${this.evoInstance}`);
+
+    const updated = await this.getConnectionStatus();
+    return {
+      ...updated,
+      qrBase64: connectRes.data?.base64 || null,
+      pairingCode: connectRes.data?.pairingCode || null,
+      code: connectRes.data?.code || null,
+    };
+  }
 }

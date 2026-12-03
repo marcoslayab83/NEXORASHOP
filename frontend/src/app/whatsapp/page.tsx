@@ -11,10 +11,13 @@ import {
   Image as ImageIcon,
   PauseCircle,
   PlayCircle,
+  QrCode,
   Search,
   Send,
   Sparkles,
   Trash2,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { io } from 'socket.io-client';
@@ -78,6 +81,18 @@ export default function WhatsappPage() {
 
   // Aprendizaje rápido FAQ
   const [learnMsg, setLearnMsg] = useState<ChatMessage | null>(null);
+
+  // Conexión Evolution API + QR
+  const [waStatus, setWaStatus] = useState<{
+    reachable: boolean;
+    state: string;
+    instanceName: string;
+    evoUrl?: string;
+    qrBase64?: string | null;
+    error?: string;
+  } | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [connectingWa, setConnectingWa] = useState(false);
   const [faqCategories, setFaqCategories] = useState<Array<{ id: string; name: string }>>([]);
   const [learnForm, setLearnForm] = useState({
     categoryId: '',
@@ -105,9 +120,42 @@ export default function WhatsappPage() {
     setDetail(data);
   }, []);
 
+  const loadWaStatus = useCallback(async () => {
+    try {
+      const status = await apiFetch<{
+        reachable: boolean;
+        state: string;
+        instanceName: string;
+        evoUrl?: string;
+      }>('/whatsapp/connection/status');
+      setWaStatus(status);
+    } catch {
+      // Silencio si no autenticado
+    }
+  }, []);
+
+  const handleConnectQr = async () => {
+    setShowQrModal(true);
+    setConnectingWa(true);
+    try {
+      const res = await apiFetch<{
+        reachable: boolean;
+        state: string;
+        instanceName: string;
+        evoUrl?: string;
+        qrBase64?: string | null;
+        error?: string;
+      }>('/whatsapp/connection/connect', { method: 'POST' });
+      setWaStatus(res);
+    } finally {
+      setConnectingWa(false);
+    }
+  };
+
   useEffect(() => {
     loadConversations();
-  }, [loadConversations]);
+    loadWaStatus();
+  }, [loadConversations, loadWaStatus]);
 
   useEffect(() => {
     if (selectedId) loadDetail(selectedId);
@@ -226,9 +274,52 @@ export default function WhatsappPage() {
 
       {/* Lista de conversaciones */}
       <div className="w-80 bg-white border-r border-slate-200 flex flex-col">
-        <div className="p-4 border-b border-slate-200">
-          <h2 className="font-bold text-slate-900">Bandeja WhatsApp</h2>
-          <p className="text-xs text-slate-500">Evolution API en tiempo real</p>
+        <div className="p-4 border-b border-slate-200 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-slate-900">Bandeja WhatsApp</h2>
+              <p className="text-xs text-slate-500">Evolution API en tiempo real</p>
+            </div>
+            <button
+              onClick={handleConnectQr}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 text-xs font-medium shrink-0"
+              title="Conectar WhatsApp con código QR"
+            >
+              <QrCode className="w-3.5 h-3.5 text-amber-400" />
+              Conectar
+            </button>
+          </div>
+
+          {waStatus && (
+            <div
+              className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-medium ${
+                waStatus.state === 'CONNECTED'
+                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  : waStatus.reachable
+                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                {waStatus.state === 'CONNECTED' ? (
+                  <Wifi className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                )}
+                {waStatus.state === 'CONNECTED'
+                  ? `Conectado (${waStatus.instanceName})`
+                  : waStatus.reachable
+                    ? `Sin vincular (${waStatus.state})`
+                    : 'Evolution API sin iniciar'}
+              </span>
+              <button
+                onClick={loadWaStatus}
+                className="underline hover:opacity-80 ml-2 shrink-0"
+              >
+                Verificar
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {conversations.length === 0 ? (
@@ -616,6 +707,80 @@ export default function WhatsappPage() {
                 Guardar en Base de Conocimiento
               </button>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Conectar WhatsApp QR (Evolution API) */}
+      {showQrModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <QrCode className="w-5 h-5 text-amber-500" />
+                Conectar WhatsApp (Evolution API)
+              </h3>
+              <button
+                onClick={() => setShowQrModal(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {connectingWa ? (
+              <div className="py-10 text-center text-sm text-slate-500">
+                Consultando Evolution API y generando QR...
+              </div>
+            ) : waStatus?.state === 'CONNECTED' ? (
+              <div className="py-6 text-center space-y-2">
+                <div className="text-emerald-600 font-semibold">
+                  ¡WhatsApp conectado correctamente!
+                </div>
+                <p className="text-xs text-slate-500">
+                  Instancia: <code>{waStatus.instanceName}</code>
+                </p>
+              </div>
+            ) : waStatus?.qrBase64 ? (
+              <div className="text-center space-y-3">
+                <p className="text-xs text-slate-600">
+                  Abre WhatsApp en tu teléfono → <strong>Dispositivos vinculados</strong> →{' '}
+                  <strong>Vincular un dispositivo</strong> y escanea este código:
+                </p>
+                <div className="flex justify-center">
+                  <img
+                    src={waStatus.qrBase64}
+                    alt="Código QR WhatsApp"
+                    className="w-64 h-64 border border-slate-200 rounded-lg p-2 bg-white"
+                  />
+                </div>
+                <button
+                  onClick={handleConnectQr}
+                  className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800"
+                >
+                  Actualizar QR / Verificar conexión
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3 text-sm">
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+                  {waStatus?.error ||
+                    `Evolution API no responde en ${waStatus?.evoUrl || 'http://localhost:8080'}.`}
+                </div>
+                <div className="p-3 rounded-lg bg-slate-900 text-slate-100 text-xs font-mono overflow-x-auto">
+                  docker compose -f docker-compose.evolution.yml up -d
+                </div>
+                <p className="text-xs text-slate-500">
+                  Una vez iniciado el contenedor en Docker Desktop, haz clic en reintentar para
+                  mostrar el código QR aquí.
+                </p>
+                <button
+                  onClick={handleConnectQr}
+                  className="w-full py-2 rounded-lg bg-amber-500 text-slate-950 font-semibold text-xs hover:bg-amber-400"
+                >
+                  Reintentar conexión
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
